@@ -1,7 +1,8 @@
 import { expect, it } from "vite-plus/test";
 
 import {
-  forgetSavedTextDrafts,
+  settingsTextEditor,
+  type SettingsTextDraftsByTarget,
   readSettingsTextDrafts,
   withSentTexts,
   withSettingsTextDraft,
@@ -37,8 +38,33 @@ it("keeps text typed while saves run, whether they fail or not, and forgets a sa
   // A save the server has not reported yet still shows the old value; its late report is ours.
   const late = type(withSentTexts(type(null, "feat/", "t3"), { prefix: "feat/" }), "fix/", "t3");
   expect(patchOver(late, "feat/")).toEqual({ prefix: "fix/" });
-  const saved = forgetSavedTextDrafts(second, first, { prefix: "feat/" });
-  expect(patchOver(saved, "feat/")).toEqual({ prefix: "fix/" });
-  // Another device puts the old value back; leaving the page must not send the text again.
-  expect(patchOver(forgetSavedTextDrafts(first, first, { prefix: "feat/" }), "t3")).toEqual({});
+});
+
+it("only clears the edit confirmed by its own selection, even after a reset or a later save", () => {
+  let state: SettingsTextDraftsByTarget<"prefix"> = new Map();
+  const editor = (target: string, prefix = "t3") => settingsTextEditor(state, target, { prefix });
+
+  state = editor("a").edit("prefix", "feat/")(state);
+  const first = editor("a").save()!;
+  state = first.start(state);
+  state = editor("a").edit("prefix", "fix/")(state);
+  expect(editor("a", "feat/").patch).toEqual({ prefix: "fix/" });
+  const second = editor("a").save()!;
+  state = second.start(state);
+  state = editor("b").edit("prefix", "fix/")(state);
+  const other = editor("b").save()!;
+  state = other.start(state);
+  state = second.finish(state);
+  state = first.finish(state);
+  expect(editor("a").typed("prefix")).toBe("fix/");
+  state = editor("b", "fix/").reconciled;
+  expect(editor("a").patch).toEqual({ prefix: "fix/" });
+
+  state = editor("b").discard(state);
+  state = other.finish(state);
+  expect(editor("b").patch).toEqual({});
+  expect(editor("a").typed("prefix")).toBe("fix/");
+  state = editor("a", "fix/").reconciled;
+  // Another device reverting the value must not bring back the saved text.
+  expect(editor("a").patch).toEqual({});
 });

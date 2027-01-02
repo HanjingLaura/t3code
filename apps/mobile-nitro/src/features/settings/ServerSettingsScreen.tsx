@@ -425,9 +425,9 @@ export function ServerSettingsScreen() {
   const texts = useWorktreeTexts({
     targetsKey,
     saved: {
-      worktreesDirectory: uniformMobileSetting(displayTargets, "worktreesDirectory"),
-      branchNamePrefix: uniformMobileSetting(displayTargets, "branchNamePrefix"),
-      branchNameInstructions: uniformMobileSetting(displayTargets, "branchNameInstructions"),
+      worktreesDirectory: uniformMobileSetting(targets, "worktreesDirectory"),
+      branchNamePrefix: uniformMobileSetting(targets, "branchNamePrefix"),
+      branchNameInstructions: uniformMobileSetting(targets, "branchNameInstructions"),
     },
     write,
   });

@@ -3,7 +3,7 @@ import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts/settings";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import type { ReactNode } from "react";
-import { act } from "react";
+import { act, createContext, useContext } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import type { Alert } from "react-native";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
@@ -165,9 +165,10 @@ vi.mock("./components/SettingsSelectRow", () => ({
   },
 }));
 vi.mock("./components/SettingsRow", () => ({ SettingsRow: () => null }));
+const Selection = createContext<typeof mocks.targets | null>(null);
 vi.mock("./settings-environment-filter", () => ({
   useSettingsEnvironmentFilter: () => ({
-    selectedTargets: mocks.targets,
+    selectedTargets: useContext(Selection) ?? mocks.targets,
     projectGroups: [
       {
         key: "project",
@@ -270,6 +271,47 @@ describe("SettingsServerControlsRouteScreen", () => {
         patch: { branchNamingMode: "custom", branchNameInstructions: "Use issue IDs." },
       },
     });
+  });
+
+  it("keeps both prefixes when the first save fails after editing another environment", async () => {
+    const pending = Promise.withResolvers<AsyncResult.Failure<void, Error>>();
+    mocks.updateSettings.mockReturnValueOnce(pending.promise);
+    const local = environment("local", "Local");
+    const remote = environment("remote", "Remote");
+    remote.serverConfig.settings.branchNamePrefix = "remote/";
+    const select = async (target: typeof local) => {
+      mocks.targets = [target];
+      await act(async () =>
+        root.render(
+          <Selection value={mocks.targets}>
+            <SettingsWorktreesRouteScreen />
+          </Selection>,
+        ),
+      );
+    };
+    const prefix = () => mocks.worktree.texts!.field("branchNamePrefix");
+
+    await select(local);
+    act(() => prefix().setText("feat/"));
+    await select(remote);
+    expect(mocks.updateSettings).toHaveBeenCalledExactlyOnceWith({
+      environmentId: "local",
+      input: { patch: { branchNamePrefix: "feat/" } },
+    });
+    act(() => prefix().setText("fix/"));
+    await act(async () => pending.resolve(AsyncResult.fail(new Error("offline"))));
+    expect(mocks.alert.mock.calls[0]?.[1]).toContain("Local");
+
+    await select(local);
+    expect(prefix().text).toBe("feat/");
+    expect(mocks.worktree.texts!.changed).toBe(true);
+    await act(async () => mocks.worktree.texts!.save());
+    expect(mocks.updateSettings).toHaveBeenLastCalledWith({
+      environmentId: "local",
+      input: { patch: { branchNamePrefix: "feat/" } },
+    });
+    await select(remote);
+    expect(prefix().text).toBe("fix/");
   });
 
   // regression: #18381 branch naming text saves when you leave the screen

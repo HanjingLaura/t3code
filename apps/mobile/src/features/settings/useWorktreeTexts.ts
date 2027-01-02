@@ -1,9 +1,6 @@
 import {
-  forgetSavedTextDrafts,
-  readSettingsTextDrafts,
-  type SettingsTextDrafts,
-  withSentTexts,
-  withSettingsTextDraft,
+  settingsTextEditor,
+  type SettingsTextDraftsByTarget,
 } from "@t3tools/client-runtime/settings-text-drafts";
 import type { ServerSettingsPatch } from "@t3tools/contracts/settings";
 import { useEffect, useEffectEvent, useState } from "react";
@@ -19,40 +16,29 @@ export function useWorktreeTexts(props: {
   readonly write: (patch: ServerSettingsPatch) => Promise<boolean>;
 }) {
   const { targetsKey, saved, write } = props;
-  const [drafts, setDrafts] = useState<SettingsTextDrafts<WorktreeTextKey> | null>(null);
-  const [landed, setLanded] = useState<{
-    readonly drafts: SettingsTextDrafts<WorktreeTextKey> | null;
-    readonly patch: Partial<Record<WorktreeTextKey, string>>;
-  } | null>(null);
-  // The typed text stays until the server reports it back, so the field never shows the old value.
-  if (
-    landed !== null &&
-    Object.entries(landed.patch).every(([key, text]) => saved[key as WorktreeTextKey] === text)
-  ) {
-    setLanded(null);
-    setDrafts((current) => forgetSavedTextDrafts(current, landed.drafts, landed.patch));
-  }
-  const { typed, patch } = readSettingsTextDrafts(drafts, targetsKey, saved);
+  const [drafts, setDrafts] = useState<SettingsTextDraftsByTarget<WorktreeTextKey>>(
+    () => new Map(),
+  );
+  const editor = settingsTextEditor(drafts, targetsKey, saved);
+  if (editor.reconciled !== drafts) setDrafts(editor.reconciled);
+  const { typed, patch } = editor;
   const changed = Object.keys(patch).length > 0;
   return {
     changed,
     /** For a reset: text typed before it must not be saved after it. */
-    discard: () => setDrafts(null),
+    discard: () => setDrafts(editor.discard),
     save: () => {
-      if (!changed || drafts === null) return;
-      const sent = withSentTexts(drafts, patch);
-      setDrafts(sent);
+      const save = editor.save();
+      if (!save) return;
+      setDrafts(save.start);
       void write(patch).then((done) => {
-        if (done) setLanded({ drafts: sent, patch });
+        if (done) setDrafts(save.finish);
       });
     },
     field: (key: WorktreeTextKey) => ({
       text: typed(key) ?? saved[key] ?? "",
       mixed: saved[key] === null,
-      setText: (text: string) =>
-        setDrafts((current) =>
-          withSettingsTextDraft(current, targetsKey, key, { text, over: saved[key] }),
-        ),
+      setText: (text: string) => setDrafts(editor.edit(key, text)),
     }),
   };
 }
